@@ -18,6 +18,7 @@ public class GestorVentas {
     private final GestorAcceso acceso;
     private final GestorSeguridadInstalaciones seguridad;
     private final Function<String, Usuario> usuarios;
+    private Function<String, BonoDescuento> bonos = id -> null;
 
     public GestorVentas(Inventario inventario, GestorAcceso acceso, GestorSeguridadInstalaciones seguridad,
             Function<String, Usuario> usuarios) {
@@ -25,6 +26,32 @@ public class GestorVentas {
         this.acceso = acceso;
         this.seguridad = seguridad;
         this.usuarios = usuarios;
+    }
+
+    public void configurarBonos(Function<String, BonoDescuento> buscador) {
+        if (buscador != null) {
+            bonos = buscador;
+        }
+    }
+
+    public String validarBono(Usuario comprador, String bonoId, String codigo) {
+        if (bonoId == null || bonoId.isBlank()) {
+            return null;
+        }
+        if (codigo != null && !codigo.isBlank()) {
+            return "El bono no es acumulable con el código de descuento elije uno de los dos";
+        }
+        BonoDescuento bono = bonos.apply(bonoId.trim());
+        if (bono == null) {
+            return "El bono no existe";
+        }
+        if (comprador == null || !bono.getTitularId().equals(comprador.getId())) {
+            return "El bono no pertenece al comprador";
+        }
+        if (bono.isUsado()) {
+            return "El bono ya ha sido utilizado";
+        }
+        return null;
     }
 
     private boolean esOperador(Sesion sesion) {
@@ -142,8 +169,15 @@ public class GestorVentas {
         return procesarVenta(operador, id, comprador, rubro, fecha, detalles, codigo, propina, 0, Inventario.PRINCIPAL);
     }
 
-    public boolean procesarVenta(Sesion operador, String id, Usuario comprador, String rubro, LocalDate fecha,
+ public boolean procesarVenta(Sesion operador, String id, Usuario comprador, String rubro, LocalDate fecha,
             List<DetalleVenta> detalles, String codigo, double propina, long redimidos, String ubicacion) {
+        return procesarVenta(operador, id, comprador, rubro, fecha, detalles, codigo, propina, redimidos, ubicacion,
+                null);
+    }
+
+    public boolean procesarVenta(Sesion operador, String id, Usuario comprador, String rubro, LocalDate fecha,
+            List<DetalleVenta> detalles, String codigo, double propina, long redimidos, String ubicacion,
+            String bonoId) {
         if (!esOperador(operador) || id == null || id.isBlank() || ventas.containsKey(id) || comprador == null
                 || !comprador.esIdentificado() || !comprador.estaActivo() || comprador.getId() == null
                 || comprador.getId().isBlank() || usuarios.apply(comprador.getId()) != comprador || fecha == null
@@ -158,6 +192,13 @@ public class GestorVentas {
                     && !acceso.tienePerfil(comprador.getId(), Perfil.SOCIO))) {
                 return false;
             }
+        }
+        BonoDescuento bono = null;
+        if (bonoId != null && !bonoId.isBlank()) {
+            if (validarBono(comprador, bonoId, codigo) != null) {
+                return false;
+            }
+            bono = bonos.apply(bonoId.trim());
         }
         boolean llevaCaliente = detalles.stream().filter(Objects::nonNull)
                 .anyMatch(d -> d.getProducto() instanceof Bebida && ((Bebida) d.getProducto()).esCaliente());
@@ -193,7 +234,9 @@ public class GestorVentas {
             return false;
         }
         double descuento;
-        if (titular == null) {
+        if (bono != null) {
+            descuento = Dinero.porcentaje(subtotal, bono.getPorcentaje().toPlainString());
+        } else if (titular == null) {
             descuento = 0;
         } else {
             String tasaDescuento;
@@ -224,13 +267,22 @@ public class GestorVentas {
         if (saldo > Long.MAX_VALUE - ganados) {
             return false;
         }
+        String bonoUsado;
+        if (bono == null) {
+            bonoUsado = null;
+        } else {
+            bonoUsado = bono.getId();
+        }
         Venta venta = new Venta(id, comprador, rubro.toUpperCase(Locale.ROOT), fecha, detalles, ubicacion, codigo,
-                subtotal, descuento, impuesto, propina, redimidos, ganados);
+                bonoUsado, subtotal, descuento, impuesto, propina, redimidos, ganados);
         for (Map.Entry<Producto, Integer> e : cantidades.entrySet()) {
             inventario.reducirStock(ubicacion, e.getKey(), e.getValue());
         }
         saldos.put(comprador.getId(), saldo + ganados);
         ventas.put(id, venta);
+        if (bono != null) {
+            bono.registrarUso(id);
+        }
         if (llevaCaliente) {
             seguridad.registrarPosesion(operador, comprador.getId());
         }

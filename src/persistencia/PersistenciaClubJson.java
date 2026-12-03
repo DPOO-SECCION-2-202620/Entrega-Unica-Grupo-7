@@ -32,7 +32,7 @@ public class PersistenciaClubJson implements IPersistenciaClub {
         }
         try {
             JSONObject raiz = new JSONObject(Files.readString(archivo, StandardCharsets.UTF_8));
-            if (raiz.getInt("version") < 1 || raiz.getInt("version") > 7) {
+            if (raiz.getInt("version") < 1 || raiz.getInt("version") > 8) {
                 throw new IllegalArgumentException("Versión de archivo no compatible.");
             }
 
@@ -249,6 +249,10 @@ public class PersistenciaClubJson implements IPersistenciaClub {
                 PersistenciaTorneosInternos.cargar(raiz, nuevo);
             }
 
+            if (raiz.getInt("version") >= 8) {
+                PersistenciaBonos.cargar(raiz, nuevo);
+            }
+
             if (raiz.has("posesionesCalientes")) {
                 JSONArray posesiones = raiz.getJSONArray("posesionesCalientes");
                 for (int i = 0; i < posesiones.length(); i++) {
@@ -297,7 +301,7 @@ public class PersistenciaClubJson implements IPersistenciaClub {
     @Override
     public void salvar(Path archivo, EstadoClub club) throws IOException {
         JSONObject raiz = new JSONObject();
-        raiz.put("version", 7);
+        raiz.put("version", 8);
         JSONArray deportes = new JSONArray();
         for (Deporte d : club.getDeportes()) {
             deportes.put(new JSONObject().put("id", d.getId()).put("nombre", d.getNombre()).put("colectivo",
@@ -397,6 +401,7 @@ public class PersistenciaClubJson implements IPersistenciaClub {
         PersistenciaDisciplina.salvar(raiz, club);
         PersistenciaAcademiasAgenda.salvar(raiz, club);
         PersistenciaTorneosInternos.salvar(raiz, club);
+        PersistenciaBonos.salvar(raiz, club);
         Path destino = archivo.toAbsolutePath();
         Files.createDirectories(destino.getParent());
         Path temporal = Files.createTempFile(destino.getParent(), "club-", ".tmp");
@@ -510,10 +515,17 @@ public class PersistenciaClubJson implements IPersistenciaClub {
             } else {
                 codigoDescuentoJson = v.getCodigoDescuento();
             }
+            Object bonoJson;
+            if (v.getBonoId() == null) {
+                bonoJson = JSONObject.NULL;
+            } else {
+                bonoJson = v.getBonoId();
+            }
             arreglo.put(new JSONObject().put("id", v.getIdVenta()).put("compradorId", v.getComprador().getId())
                     .put("rubro", v.getRubro()).put("fecha", v.getFecha().toString())
                     .put("total", v.getValorFinalPagado()).put("propina", v.getPropina())
                     .put("ubicacion", v.getUbicacion()).put("codigoDescuento", codigoDescuentoJson)
+                    .put("bonoId", bonoJson)
                     .put("subtotal", v.getSubtotal()).put("descuento", v.getDescuento())
                     .put("impuesto", v.getImpuesto()).put("puntosRedimidos", v.getPuntosRedimidos())
                     .put("puntosGanados", v.getPuntosGanados()).put("detalles", detalles));
@@ -564,9 +576,15 @@ public class PersistenciaClubJson implements IPersistenciaClub {
                 } else {
                     datoRegistrado = j.getString("codigoDescuento");
                 }
+                String bonoId;
+                if (j.isNull("bonoId")) {
+                    bonoId = null;
+                } else {
+                    bonoId = j.getString("bonoId");
+                }
                 Venta venta = new Venta(j.getString("id"), comprador, j.getString("rubro"),
                         LocalDate.parse(j.getString("fecha")), detalles, j.getString("ubicacion"), datoRegistrado,
-                        j.getDouble("subtotal"), j.getDouble("descuento"), j.getDouble("impuesto"),
+                        bonoId, j.getDouble("subtotal"), j.getDouble("descuento"), j.getDouble("impuesto"),
                         j.getDouble("propina"), j.getLong("puntosRedimidos"), j.getLong("puntosGanados"));
                 if (Math.abs(venta.getValorFinalPagado() - j.getDouble("total")) > 0.001) {
                     throw new IllegalArgumentException("Total no coincide con desglose.");

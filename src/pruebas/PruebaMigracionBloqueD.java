@@ -71,7 +71,7 @@ public class PruebaMigracionBloqueD {
         EstadoClub migrado = p.cargar(v2);
         ok(!migrado.getAcceso().tieneAdministrador(), "versión 2 no inventa credenciales o perfiles");
         p.salvar(carpeta.resolve("version3.json"), migrado);
-        ok(new JSONObject(Files.readString(carpeta.resolve("version3.json"))).getInt("version") == 7,
+        ok(new JSONObject(Files.readString(carpeta.resolve("version3.json"))).getInt("version") == 8,
                 "guardado de versión anterior usa esquema 7");
     }
 }

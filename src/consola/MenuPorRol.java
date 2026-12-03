@@ -178,6 +178,10 @@ public final class MenuPorRol {
             agregar(o, "Torneos internos", "69", "Crear torneos y administrar cupos preferenciales");
         }
 
+        if (admin || entrenador || socio) {
+            agregar(o, "Torneos internos", "70", "Inscripción propia, resultados, historial y bonos");
+        }
+
         if (admin) {
             agregar(o, "Personal",
                     "40", "Configurar horario de atención",

@@ -103,6 +103,11 @@ public class GestorReportes {
             List<modelo.partidos.TipoTarjeta> tarjetas) {
     }
 
+    /** En dobles un lado tiene dos jugadores; se muestran como "J1 / J2". */
+    private String idsLado(List<Jugador> lado) {
+        return String.join(" / ", lado.stream().map(Jugador::getId).toList());
+    }
+
     public List<ResultadoPartido> consultarResultados(String deporte, LocalDate inicio, LocalDate fin) {
         GestorSocios.validarPeriodo(inicio, fin);
         List<ResultadoPartido> resultado = new ArrayList<>();
@@ -115,6 +120,9 @@ public class GestorReportes {
             } else if (p instanceof modelo.partidos.PartidoCompetencia c) {
                 resultado.add(new ResultadoPartido(p.getId(), p.getDeporte().getId(), p.getFechaHora(),
                         c.getEquipoClub().getId(), c.getInstitucionRival(), c.getMarcadorClub(), c.getMarcadorRival()));
+            } else if (p instanceof modelo.partidos.PartidoAcademia a) {
+                resultado.add(new ResultadoPartido(p.getId(), p.getDeporte().getId(), p.getFechaHora(),
+                        idsLado(a.getLadoA()), idsLado(a.getLadoB()), a.getMarcadorA(), a.getMarcadorB()));
             }
         }
         return List.copyOf(resultado);

@@ -5,6 +5,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import modelo.competencias.FormatoFases;
+import modelo.competencias.FormatoLiga;
+import modelo.competencias.ParticipanteCompetencia;
 import modelo.deportes.Equipo;
 import modelo.deportes.NivelAcademia;
 import modelo.torneos.*;
@@ -23,6 +26,62 @@ final class PersistenciaTorneosInternos {
         return new JSONObject().put("id", candidato.id()).put("nombre", candidato.nombre())
                 .put("jugadores", new JSONArray(candidato.jugadores())).put("puntaje", candidato.puntaje())
                 .put("equipoId", equipoIdJson);
+    }
+
+    /** Usa el mismo esquema de las competencias para que PersistenciaTorneos pueda leerlo. */
+    private static Object competencia(TorneoInterno torneo) {
+        FormatoLiga formato = torneo.getFormato();
+        if (formato == null) {
+            return JSONObject.NULL;
+        }
+        String tipoFormato;
+        if (formato instanceof FormatoFases) {
+            tipoFormato = "FASES";
+        } else {
+            tipoFormato = "LIGA";
+        }
+        JSONObject json = new JSONObject().put("formato", tipoFormato).put("deporteId", torneo.getDeporte().getId())
+                .put("setsParaGanar", formato.getSetsParaGanar()).put("torneo", PersistenciaTorneos.salvar(formato))
+                .put("puntos", new JSONObject(formato.getPuntosEquipos()))
+                .put("procesados", new JSONArray(formato.getPartidosProcesados()));
+        if (torneo.getCategoria() != null) {
+            json.put("categoria", torneo.getCategoria());
+        }
+        return json;
+    }
+
+    private static void cargarCompetencia(JSONObject json, TorneoInterno torneo, EstadoClub club) {
+        boolean finalizado = json.optBoolean("finalizado", false);
+        if (json.isNull("competencia")) {
+            if (finalizado) {
+                throw new IllegalArgumentException("Torneo finalizado sin encuentros.");
+            }
+            return;
+        }
+        FormatoLiga formato = PersistenciaTorneos.leer(json.getJSONObject("competencia"), club);
+        for (ParticipanteCompetencia p : formato.getParticipantes()) {
+            if (torneo.buscarInscritoActivo(p.id()) == null) {
+                throw new IllegalArgumentException("Participante de encuentros sin inscripción activa.");
+            }
+        }
+        torneo.iniciar(formato);
+        if (finalizado) {
+            List<String> posiciones = new ArrayList<>();
+            JSONArray lista = json.getJSONArray("posicionesFinales");
+            for (int i = 0; i < lista.length(); i++) {
+                posiciones.add(lista.getString(i));
+            }
+            String ganador;
+            if (formato instanceof FormatoFases) {
+                ganador = formato.getCampeon();
+            } else {
+                ganador = formato.getTabla().get(0).participanteId();
+            }
+            if (!json.getString("ganadorId").equals(ganador)) {
+                throw new IllegalArgumentException("El ganador no corresponde a los resultados del torneo.");
+            }
+            torneo.finalizar(posiciones, ganador);
+        }
     }
 
     static void salvar(JSONObject raiz, EstadoClub club) {
@@ -50,6 +109,12 @@ final class PersistenciaTorneosInternos {
             } else {
                 nivelJson = torneo.getNivel().name();
             }
+            Object ganadorJson;
+            if (torneo.getGanadorId() == null) {
+                ganadorJson = JSONObject.NULL;
+            } else {
+                ganadorJson = torneo.getGanadorId();
+            }
             torneos.put(new JSONObject().put("id", torneo.getId()).put("nombre", torneo.getNombre())
                     .put("deporteId", torneo.getDeporte().getId()).put("categoria", categoriaJson)
                     .put("nivel", nivelJson).put("modalidad", torneo.getModalidad().name())
@@ -57,7 +122,10 @@ final class PersistenciaTorneosInternos {
                     .put("fechaLiberacion", torneo.getFechaLiberacion().toString()).put("tipo", torneo.getTipo().name())
                     .put("tarifa", torneo.getTarifa().toPlainString()).put("criterio", torneo.getCriterio())
                     .put("clasificacion", clasificacion).put("inscripciones", inscripciones)
-                    .put("preferencialesLiberados", torneo.estanPreferencialesLiberados()));
+                    .put("preferencialesLiberados", torneo.estanPreferencialesLiberados())
+                    .put("competencia", competencia(torneo)).put("finalizado", torneo.isFinalizado())
+                    .put("ganadorId", ganadorJson)
+                    .put("posicionesFinales", new JSONArray(torneo.getPosicionesFinales())));
         }
         raiz.put("torneosInternos", torneos);
     }
@@ -160,6 +228,7 @@ final class PersistenciaTorneosInternos {
                         TipoCupo.valueOf(inscripcion.getString("cupo")), inscripcion.getBoolean("activa")));
             }
             torneo.restaurarLiberacion(json.getBoolean("preferencialesLiberados"));
+            cargarCompetencia(json, torneo, club);
             club.getTorneos().cargar(torneo);
         }
     }

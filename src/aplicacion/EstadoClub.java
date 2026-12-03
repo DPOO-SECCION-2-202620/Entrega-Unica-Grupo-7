@@ -49,6 +49,7 @@ public class EstadoClub {
         this.reloj = reloj;
         seguridad = new GestorSeguridadInstalaciones(reservas, acceso, reloj, this::buscarUsuario);
         ventas = new GestorVentas(inventario, acceso, seguridad, this::buscarUsuario);
+        ventas.configurarBonos(bonos::buscar);
         academias = new GestorAcademias(this);
         agenda = new GestorAgendaClub(this);
         reservas.configurarValidador(r -> {

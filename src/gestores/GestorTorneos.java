@@ -53,6 +53,14 @@ public class GestorTorneos {
         return List.copyOf(torneos.values());
     }
 
+    /** Consulta abierta a cualquier usuario con sesión; la gestión sigue siendo del administrador. */
+    public List<TorneoInterno> consultarDisponibles(Sesion sesion) {
+        if (!club.getAcceso().estaAutenticada(sesion)) {
+            throw new IllegalArgumentException("Inicie sesión para consultar los torneos");
+        }
+        return List.copyOf(torneos.values());
+    }
+
     public List<TorneoInterno> consultarParaPersistencia() {
         return List.copyOf(torneos.values());
     }
@@ -254,29 +262,83 @@ public class GestorTorneos {
             TipoCupo cupo) {
         try {
             exigirAdministrador(sesion);
-            TorneoInterno torneo = exigirTorneoAbierto(torneoId);
-            CandidatoTorneo candidato;
-            if (torneo.getModalidad() == ModalidadTorneo.EQUIPOS) {
-                candidato = equipo(torneo, equipoId, 0);
-            } else if (torneo.getModalidad() == ModalidadTorneo.DOBLES) {
-                candidato = pareja(torneo, jugadores);
-            } else if (torneo.getModalidad() == ModalidadTorneo.SENCILLOS) {
-                if (jugadores == null || jugadores.size() != 1) {
-                    throw new IllegalArgumentException("Seleccione un jugador para sencillos.");
-                }
-                String jugadorId = jugadores.get(0);
-                if (esParticipanteExterno(jugadorId)) {
-                    candidato = candidatoExterno(torneo, jugadorId);
-                } else if (esEmpleadoActivo(jugadorId)) {
-                    candidato = candidatoEmpleado(torneo, jugadorId);
-                } else {
-                    candidato = jugador(torneo, jugadorId);
-                }
-            } else {
-                candidato = pareja(torneo, jugadores);
+            return registrarInscripcion(exigirTorneoAbierto(torneoId), jugadores, equipoId, cupo);
+        } catch (IllegalArgumentException e) {
+            return ResultadoOperacion.rechazo(e.getMessage());
+        }
+    }
+
+    private ResultadoOperacion registrarInscripcion(TorneoInterno torneo, List<String> jugadores, String equipoId,
+            TipoCupo cupo) {
+        CandidatoTorneo candidato;
+        if (torneo.getModalidad() == ModalidadTorneo.EQUIPOS) {
+            candidato = equipo(torneo, equipoId, 0);
+        } else if (torneo.getModalidad() == ModalidadTorneo.DOBLES) {
+            candidato = pareja(torneo, jugadores);
+        } else if (torneo.getModalidad() == ModalidadTorneo.SENCILLOS) {
+            if (jugadores == null || jugadores.size() != 1) {
+                throw new IllegalArgumentException("Seleccione un jugador para sencillos.");
             }
-            torneo.registrarInscripcion(candidato, cupo);
-            return ResultadoOperacion.correcto("Inscripción registrada en cupo " + cupo + ".");
+            String jugadorId = jugadores.get(0);
+            if (esParticipanteExterno(jugadorId)) {
+                candidato = candidatoExterno(torneo, jugadorId);
+            } else if (esEmpleadoActivo(jugadorId)) {
+                candidato = candidatoEmpleado(torneo, jugadorId);
+            } else {
+                candidato = jugador(torneo, jugadorId);
+            }
+        } else {
+            candidato = pareja(torneo, jugadores);
+        }
+        torneo.registrarInscripcion(candidato, cupo);
+        return ResultadoOperacion.correcto("Inscripción registrada en cupo " + cupo + ".");
+    }
+
+    private void exigirSocio(Sesion sesion) {
+        if (!club.getAcceso().tienePerfil(sesion, Perfil.SOCIO)) {
+            throw new IllegalArgumentException("Solo un socio puede inscribirse o retirarse por su cuenta.");
+        }
+    }
+
+    /** El socio se inscribe a sí mismo, con su pareja o con un equipo al que pertenece. */
+    public ResultadoOperacion inscribirPropio(Sesion sesion, String torneoId, String companeroId, String equipoId,
+            TipoCupo cupo) {
+        try {
+            exigirSocio(sesion);
+            TorneoInterno torneo = exigirTorneoAbierto(torneoId);
+            String propio = sesion.getUsuarioId();
+            List<String> jugadores = null;
+            if (torneo.getModalidad() == ModalidadTorneo.EQUIPOS) {
+                Equipo equipo = club.getEquipos().buscarEquipo(equipoId);
+                Jugador jugador = club.buscarJugador(propio);
+                if (equipo == null || jugador == null || !equipo.contieneJugador(jugador)) {
+                    throw new IllegalArgumentException("Solo puede inscribir un equipo al que pertenece.");
+                }
+            } else if (torneo.getModalidad() == ModalidadTorneo.DOBLES) {
+                if (companeroId == null) {
+                    throw new IllegalArgumentException("Indique el compañero para dobles.");
+                }
+                jugadores = List.of(propio, companeroId);
+            } else {
+                jugadores = List.of(propio);
+            }
+            return registrarInscripcion(torneo, jugadores, equipoId, cupo);
+        } catch (IllegalArgumentException e) {
+            return ResultadoOperacion.rechazo(e.getMessage());
+        }
+    }
+
+    public ResultadoOperacion retirarPropio(Sesion sesion, String torneoId) {
+        try {
+            exigirSocio(sesion);
+            TorneoInterno torneo = exigirTorneoAbierto(torneoId);
+            for (InscripcionTorneo inscripcion : torneo.getInscripciones()) {
+                if (inscripcion.activa() && inscripcion.participante().jugadores().contains(sesion.getUsuarioId())) {
+                    torneo.retirarInscripcion(inscripcion.participante().id());
+                    return ResultadoOperacion.correcto("Inscripción retirada; se liberó el cupo.");
+                }
+            }
+            throw new IllegalArgumentException("No tiene una inscripción activa en este torneo.");
         } catch (IllegalArgumentException e) {
             return ResultadoOperacion.rechazo(e.getMessage());
         }

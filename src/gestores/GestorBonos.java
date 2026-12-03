@@ -64,6 +64,20 @@ public class GestorBonos {
         return emitidos;
     }
 
+    /** Para la caja: bonos que el comprador todavía puede usar. */
+    public List<BonoDescuento> consultarSinUsar(Sesion operador, String titularId) {
+        if (!club.getOperaciones().esCaja(operador)) {
+            throw new IllegalArgumentException("Solo caja o administración consulta bonos de un comprador.");
+        }
+        List<BonoDescuento> disponibles = new ArrayList<>();
+        for (BonoDescuento bono : bonos.values()) {
+            if (bono.getTitularId().equals(titularId) && !bono.isUsado()) {
+                disponibles.add(bono);
+            }
+        }
+        return disponibles;
+    }
+
     public List<BonoDescuento> consultarPropios(Sesion sesion) {
         if (!club.getAcceso().estaAutenticada(sesion)) {
             throw new IllegalArgumentException("Inicie sesión para consultar sus bonos.");

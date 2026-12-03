@@ -297,6 +297,11 @@ public class ConsolaClub {
                         pendiente = true;
                     }
                     break;
+                case "70":
+                    if (new ConsolaParticipacionTorneos(club, sesion, entrada).ejecutar()) {
+                        pendiente = true;
+                    }
+                    break;
                 case "0":
                     if (!pendiente || guardar()) {
                         return;
@@ -569,8 +574,12 @@ public class ConsolaClub {
         if (codigo.equals("0")) {
             codigo = null;
         }
+        String bonoId = pedirBono(comprador, codigo);
         double subtotal = Dinero.subtotal(detalles);
         double tasa = 0;
+        if (bonoId != null) {
+            tasa = club.getBonos().buscar(bonoId).getPorcentaje().doubleValue();
+        }
         if (codigo != null) {
             modelo.usuarios.Empleado titular = club.getVentas().buscarEmpleadoPorCodigo(codigo);
             if (titular == null || !rubro.equals("TIENDA")) {
@@ -592,7 +601,8 @@ public class ConsolaClub {
             return;
         }
         boolean registrada = club.getVentas().procesarVenta(sesion, id, comprador, rubro,
-                LocalDate.now(ZoneId.of("America/Bogota")), detalles, codigo, propina, puntos, ubicacion);
+                LocalDate.now(ZoneId.of("America/Bogota")), detalles, codigo, propina, puntos, ubicacion,
+                bonoId);
         if (!registrada) {
             throw new IllegalArgumentException("Venta rechazada: sin productos, existencias insuficientes"
                     + " , código compartido sin socio, bebida caliente durante uso restringido o valores inválidos. No se descontó inventario.");
@@ -604,6 +614,23 @@ public class ConsolaClub {
                 recibo.getSubtotal(), recibo.getDescuento(), recibo.getBaseImponible(), recibo.getImpuesto(),
                 recibo.getPropina(), recibo.getPuntosRedimidos(), recibo.getPuntosGanados());
         cambio("Venta registrada.");
+    }
+
+    /** Solo pregunta si el comprador tiene bonos sin usar y no presentó un código de descuento. */
+    private String pedirBono(Usuario comprador, String codigo) {
+        List<BonoDescuento> disponibles = club.getBonos().consultarSinUsar(sesion, comprador.getId());
+        if (codigo != null || disponibles.isEmpty()) {
+            return null;
+        }
+        disponibles.forEach(b -> System.out
+                .println("Bono disponible: " + b.getId() + " | descuento: " + b.getPorcentaje().movePointRight(2) + " %"));
+        String bonoId = pedir("ID del bono (0 para ninguno)");
+        if (bonoId.equals("0")) {
+            return null;
+        }
+        String motivo = club.getVentas().validarBono(comprador, bonoId, codigo);
+        exigir(motivo == null, motivo);
+        return bonoId;
     }
 
     private void listarVentas() {
