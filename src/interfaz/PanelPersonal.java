@@ -1,9 +1,19 @@
 package interfaz;
 
+import gestores.GestorPersonal.Deficit;
 import java.awt.*;
 import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.util.List;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+
+import aplicacion.ResultadoOperacion;
+import modelo.administracion.HorarioAtencion;
+import modelo.administracion.SolicitudCambioTurno;
+import modelo.administracion.Turno;
+import aplicacion.ResultadoOperacion;
+import modelo.administracion.SolicitudCambioTurno;
 
 /** Turnos (41, 42), solicitudes de cambio (43, 44, 45), horario de atención (40) y cobertura (46). */
 public class PanelPersonal extends PanelModulo {
@@ -16,7 +26,8 @@ public class PanelPersonal extends PanelModulo {
     private final JTextField campoInicioTurno = new JTextField(15);
     private final JTextField campoFinTurno = new JTextField(15);
 
-    private final DefaultTableModel modeloSolicitudes = crearModelo("ID", "Turno", "Empleado", "Propuesta", "Estado");
+    private final DefaultTableModel modeloSolicitudes = crearModelo("ID", "Turno", "Empleado", "Propuesta", "Estado",
+            "Motivo");
     private final JTable tablaSolicitudes = new JTable(modeloSolicitudes);
     private final JTextField campoIdSolicitud = new JTextField(15);
     private final JComboBox<String> comboTurnoActual = new JComboBox<>();
@@ -94,33 +105,147 @@ public class PanelPersonal extends PanelModulo {
 
     @Override
     public void actualizar() {
-        // TODO 42: club.getPersonal().getTurnos(). Quien no es administrador solo ve los suyos;
-        // con esos mismos turnos se llena comboTurnoActual.
-        // TODO 44: club.getPersonal().consultarSolicitudes(sesion), que ya filtra por sesión.
-        // TODO 40: club.getPersonal().getHorarios(), solo si ventana.permite("40").
-        // TODO 46: club.getPersonal().consultarCobertura(sesion), solo si ventana.permite("46").
-        // Si no hay déficits, etiquetaCobertura distingue "cobertura completa" de "horario sin configurar".
+        mostrarTurnos();
+        mostrarSolicitudes();
+        if (ventana.permite("40")) {
+            mostrarHorarios();
+        }
+        if (ventana.permite("46")) {
+            mostrarCobertura();
+        }
+    }
+
+    /** El administrador ve todos los turnos; los demás, los suyos. Solo se puede pedir cambio de un turno propio. */
+    private void mostrarTurnos() {
+        boolean administrador = ventana.getClub().getOperaciones().esAdministrador(ventana.getSesion());
+        Object seleccionado = comboTurnoActual.getSelectedItem();
+        modeloTurnos.setRowCount(0);
+        comboTurnoActual.removeAllItems();
+        for (Turno turno : ventana.getClub().getPersonal().getTurnos()) {
+            boolean propio = turno.empleadoId().equals(ventana.getSesion().getUsuarioId());
+            if (administrador || propio) {
+                modeloTurnos.addRow(new Object[] { turno.id(), turno.empleadoId(), turno.dia(), turno.inicio(),
+                        turno.fin() });
+            }
+            if (propio) {
+                comboTurnoActual.addItem(turno.id());
+            }
+        }
+        if (seleccionado != null) {
+            comboTurnoActual.setSelectedItem(seleccionado);
+        }
+    }
+
+    private void mostrarSolicitudes() {
+        modeloSolicitudes.setRowCount(0);
+        for (SolicitudCambioTurno solicitud : ventana.getClub().getPersonal()
+                .consultarSolicitudes(ventana.getSesion())) {
+            Turno propuesto = solicitud.propuesto();
+            String propuesta = propuesto.dia() + " " + propuesto.inicio() + "-" + propuesto.fin();
+            modeloSolicitudes.addRow(new Object[] { solicitud.id(), solicitud.anterior().id(), solicitud.empleadoId(),
+                    propuesta, solicitud.estado(), solicitud.motivo() });
+        }
+    }
+
+    private void mostrarHorarios() {
+        modeloHorarios.setRowCount(0);
+        for (HorarioAtencion horario : ventana.getClub().getPersonal().getHorarios()) {
+            modeloHorarios.addRow(new Object[] { horario.dia(), horario.inicio(), horario.fin() });
+        }
+    }
+
+    private void mostrarCobertura() {
+        List<Deficit> faltantes = ventana.getClub().getPersonal().consultarCobertura(ventana.getSesion());
+        modeloCobertura.setRowCount(0);
+        for (Deficit deficit : faltantes) {
+            modeloCobertura.addRow(new Object[] { deficit.dia(), deficit.inicio(), deficit.fin(),
+                    deficit.entrenadoresFaltantes(), deficit.fisioterapeutasFaltantes() });
+        }
+
+        if (ventana.getClub().getPersonal().getHorarios().isEmpty()) {
+            etiquetaCobertura.setText("Horario de atención aún no configurado.");
+        } else if (faltantes.isEmpty()) {
+            etiquetaCobertura.setText("Cobertura completa: 2 entrenadores y 1 fisioterapeuta en todo el horario.");
+        } else {
+            etiquetaCobertura.setText("Intervalos sin personal suficiente: " + faltantes.size());
+        }
     }
 
     private void registrarTurno() {
-        // TODO 41: club.getPersonal().registrarTurno(sesion, new Turno(id, empleado, dia, inicio, fin))
-        porImplementar("registrar turno");
+        String id = leer(campoIdTurno, "ID del turno");
+        String empleado = leer(campoEmpleado, "ID del empleado");
+        DayOfWeek dia = (DayOfWeek) comboDiaTurno.getSelectedItem();
+        LocalTime inicio = LocalTime.parse(leer(campoInicioTurno, "Inicio"));
+        LocalTime fin = LocalTime.parse(leer(campoFinTurno, "Fin"));
+
+        Turno turno = new Turno(id, empleado, dia, inicio, fin);
+        boolean completado = ventana.aplicar(
+                ventana.getClub().getPersonal().registrarTurno(ventana.getSesion(), turno));
+
+        if (completado) {
+            campoIdTurno.setText("");
+            campoEmpleado.setText("");
+            campoInicioTurno.setText("");
+            campoFinTurno.setText("");
+        }
     }
 
+    /** La propuesta conserva el ID del turno actual y solo cambia el día y las horas. */
     private void solicitarCambio() {
-        // TODO 43: club.getPersonal().solicitarCambio(sesion, idSolicitud, turnoPropuesto).
-        // El turno propuesto lleva el ID del turno actual y el ID de usuario de la sesión.
-        porImplementar("solicitar cambio de turno");
+        String id = leer(campoIdSolicitud, "ID de la solicitud");
+        String turnoActual = (String) comboTurnoActual.getSelectedItem();
+        if (turnoActual == null) {
+            throw new IllegalArgumentException("No tienes turnos para cambiar");
+        }
+        DayOfWeek dia = (DayOfWeek) comboDiaPropuesto.getSelectedItem();
+        LocalTime inicio = LocalTime.parse(leer(campoInicioPropuesto, "Nuevo inicio"));
+        LocalTime fin = LocalTime.parse(leer(campoFinPropuesto, "Nuevo fin"));
+
+        Turno propuesto = new Turno(turnoActual, ventana.getSesion().getUsuarioId(), dia, inicio, fin);
+        boolean completado = ventana.aplicar(
+                ventana.getClub().getPersonal().solicitarCambio(ventana.getSesion(), id, propuesto));
+
+        if (completado) {
+            campoIdSolicitud.setText("");
+            campoInicioPropuesto.setText("");
+            campoFinPropuesto.setText("");
+        }
     }
 
     private void resolverCambio(boolean aprobar) {
-        // TODO 45: club.getPersonal().resolverCambio(sesion, id, aprobar). La consola siempre registra el cambio,
-        // porque un rechazo por cobertura también queda escrito. Revisar cuándo usar ventana.registrarCambio.
-        porImplementar("resolver solicitud");
+        int pos = tablaSolicitudes.getSelectedRow();
+        if (pos == -1) {
+            throw new IllegalArgumentException("Fila seleccionada invalida");
+        }
+
+        String id = (String) modeloSolicitudes.getValueAt(pos, 0);
+        Object estado = modeloSolicitudes.getValueAt(pos, 4);
+        if (!(estado.equals(SolicitudCambioTurno.Estado.PENDIENTE))) {
+            throw new IllegalArgumentException("La solicitud ya ha sido resuelta");
+        }
+
+        ResultadoOperacion result = ventana.getClub().getPersonal().resolverCambio(ventana.getSesion(), id, aprobar);
+        ventana.registrarCambio(result.mensaje());
+
+        if (!result.exito()) {
+            ventana.mostrarError(result.mensaje());
+        }
+
+
     }
 
     private void configurarHorario() {
-        // TODO 40: club.getPersonal().configurarHorario(sesion, new HorarioAtencion(dia, apertura, cierre))
-        porImplementar("configurar horario");
+        DayOfWeek dia = (DayOfWeek) comboDiaHorario.getSelectedItem();
+        LocalTime apertura = LocalTime.parse(leer(campoApertura, "Apertura"));
+        LocalTime cierre = LocalTime.parse(leer(campoCierre, "Cierre"));
+
+        HorarioAtencion horario = new HorarioAtencion(dia, apertura, cierre);
+        boolean completado = ventana.aplicar(
+                ventana.getClub().getPersonal().configurarHorario(ventana.getSesion(), horario));
+
+        if (completado) {
+            campoApertura.setText("");
+            campoCierre.setText("");
+        }
     }
 }
