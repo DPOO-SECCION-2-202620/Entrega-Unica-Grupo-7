@@ -248,9 +248,25 @@ public class PanelVentas extends PanelModulo {
         return crearPestana(ubicarArriba(f), null);
     }
 
+    private void llenarUbicaciones(JComboBox<String> combo){
+        Object seleccionado = combo.getSelectedItem();
+        combo.removeAllItems();
+        for (String ubi : ventana.getClub().getInventario().getUbicaciones()) {
+            combo.addItem(ubi);
+        }
+        if (seleccionado != null) {
+            combo.setSelectedItem(seleccionado);
+        }
+
+    }
+
     @Override
     public void actualizar() {
-        // TODO: llenar los combos de ubicación con club.getInventario().getUbicaciones(), sin perder la selección.
+        llenarUbicaciones(comboDestino);
+        llenarUbicaciones(comboUbicacion);
+        llenarUbicaciones(comboUbicacionProducto);
+        llenarUbicaciones(comboUbicacionVenta);
+        
         // TODO 12: club.getVentas().getVentasRegistradas(), solo si ventana.permite("12"), y el total.
         // TODO 28: club.getVentas().getEmpleados(), solo si ventana.permite("28").
         // TODO 30: club.getOperaciones().consultarPagos(sesion), solo si ventana.permite("30").
