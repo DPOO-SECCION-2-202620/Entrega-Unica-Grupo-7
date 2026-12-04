@@ -7,7 +7,13 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+
+import modelo.ventas.Articulo;
+import modelo.ventas.Bebida;
 import modelo.ventas.DetalleVenta;
+import modelo.ventas.Producto;
+import modelo.ventas.Snack;
+import modelo.ventas.Dinero;
 
 /**
  * Inventario (8, 9, 10, 19, 20), venta (11), historial (12), sugerencias (21 a 24), bebidas (27), códigos (28) y
@@ -37,6 +43,7 @@ public class PanelVentas extends PanelModulo {
 
     // Venta
     private final List<DetalleVenta> carrito = new ArrayList<>();
+    private final List<Producto> productosVenta = new ArrayList<>();
     private final DefaultTableModel modeloCarrito = crearModelo("Producto", "Cantidad", "Unitario", "Subtotal");
     private final JTable tablaCarrito = new JTable(modeloCarrito);
     private final JTextField campoIdVenta = new JTextField(15);
@@ -165,7 +172,25 @@ public class PanelVentas extends PanelModulo {
         return crearPestana(ubicarArriba(f), null);
     }
 
+    private void llenarProductosVenta() {
+        String ubi = (String) comboUbicacionVenta.getSelectedItem();
+        String rubro = (String) comboRubro.getSelectedItem();
+        productosVenta.clear();
+        comboProducto.removeAllItems();
+        if (ubi == null) {
+            return;
+        }
+        for (Producto prod : ventana.getClub().getInventario().getProductos(ubi)) {
+            if (prod.getRubro().equals(rubro)) {
+                productosVenta.add(prod);
+                comboProducto.addItem(prod.getNombre() + " ($" + prod.getPrecio() + ")");
+            }
+        }
+    }
+
     private JPanel crearPestanaVenta() {
+        comboRubro.addActionListener(e -> llenarProductosVenta());
+        comboUbicacionVenta.addActionListener(e -> llenarProductosVenta());
         Formulario f = new Formulario("Venta");
         f.agregarCampo("ID de la venta", campoIdVenta);
         f.agregarCampo("ID del comprador", campoComprador);
@@ -266,6 +291,7 @@ public class PanelVentas extends PanelModulo {
         llenarUbicaciones(comboUbicacion);
         llenarUbicaciones(comboUbicacionProducto);
         llenarUbicaciones(comboUbicacionVenta);
+        llenarProductosVenta();
         
         // TODO 12: club.getVentas().getVentasRegistradas(), solo si ventana.permite("12"), y el total.
         // TODO 28: club.getVentas().getEmpleados(), solo si ventana.permite("28").
@@ -275,31 +301,122 @@ public class PanelVentas extends PanelModulo {
     }
 
     private void mostrarInventario() {
-        // TODO 9: club.getInventario().getProductos(ubicacion) y consultarStock(ubicacion, producto).
+        String ubi = (String) comboUbicacion.getSelectedItem();
+        modeloInventario.setRowCount(0);
+        for (Producto prod : ventana.getClub().getInventario().getProductos(ubi)) {
+            modeloInventario.addRow(new Object[]{
+                prod.getId(),
+                prod.getNombre(),
+                prod.getRubro(),
+                prod.getPrecio(),
+                ventana.getClub().getInventario().consultarStock(ubi, prod)
+            });
+        }
+
+    }
+
+    private String leerProdSeleccionado(){
+        int fila = tablaInventario.getSelectedRow();
+        if (fila == -1) {
+            throw new IllegalArgumentException("Selecciona un producto de la tabla");
+        }
+        return (String) modeloInventario.getValueAt(fila, 0);
     }
 
     private void reabastecer() {
-        // TODO 10: club.getVentas().reabastecer(sesion, ubicacion, producto, cantidad), devuelve boolean.
-        // El producto sale de club.getInventario().buscarProducto(ubicacion, idDeLaFila).
-        porImplementar("reabastecer");
+        String ubi = (String) comboUbicacion.getSelectedItem();
+        String id = leerProdSeleccionado();
+        int cantidad = (Integer) campoReabastecer.getValue();
+
+        Producto prod = ventana.getClub().getInventario().buscarProducto(ubi, id);
+        boolean completado = ventana.getClub().getVentas().reabastecer(ventana.getSesion(), ubi, prod, cantidad);
+
+        ventana.aplicar(completado, "Producto reabastecido", "Reabastecimiento invalido o sin permiso");
     }
 
     private void trasladar() {
-        // TODO 20: club.getVentas().trasladarProducto(sesion, id, origen, destino), devuelve boolean.
-        porImplementar("trasladar producto");
+        String id = leerProdSeleccionado();
+        String ori = (String) comboUbicacion.getSelectedItem();
+        String des = (String) comboDestino.getSelectedItem();
+
+        boolean completado = ventana.getClub().getVentas().trasladarProducto(ventana.getSesion(), id, ori, des);
+
+        
+        ventana.aplicar(completado, "Producto trasladado", "Traslado invalido o sin permiso");
     }
 
     private void registrarUbicacion() {
-        // TODO 19: club.getVentas().registrarUbicacion(sesion, ubicacion), devuelve boolean.
-        porImplementar("registrar ubicación");
+        String ubi = leer(campoNuevaUbicacion, "Nueva ubicacion");
+
+        boolean completado = ventana.getClub().getVentas().registrarUbicacion(ventana.getSesion(), ubi);
+
+        ventana.aplicar(completado, "Ubicacion registrada", "Ubicacion no valida o repetida");
+
+        if (completado) {
+            campoNuevaUbicacion.setText("");
+        }
     }
 
+
+
+    private List<String> leerAlergenos() {
+        String texto = leer(campoAlergenos, "Alergenos");
+        if (texto.equalsIgnoreCase("pendiente")) {
+            return null;
+        }
+
+        if (texto.equalsIgnoreCase("ninguno")) {
+            return List.of();
+        }
+
+        List<String> resultado = new ArrayList<>();
+        for (String alergeno : texto.split(",", -1)) {
+
+            if (alergeno.isBlank()) {
+                throw new IllegalArgumentException("Alérgeno vacío. Declara ninguno o pendiente explícitamente.");
+            }
+
+            resultado.add(alergeno.trim());
+        }
+        return resultado;
+    }
+
+    private Producto leerProducto() {
+        String id = leer(campoIdProducto, "ID producto");
+        String nombre = leer(campoNombreProducto, "Nombre producto");
+        String categoria = leer(campoCategoria, "Categoria producto");
+        Double precio = Double.parseDouble(leer(campoPrecio, "Precio"));
+        
+        String tipo = (String) comboTipo.getSelectedItem();
+        if (tipo.equals("Artículo")) {
+            return new Articulo(id, nombre, categoria, precio);
+        } else if (tipo.equals("Bebida")) {
+            return new Bebida(id, nombre, categoria, precio, casillaCaliente.isSelected());
+        } else {
+            return new Snack(id, nombre, categoria, precio, leerAlergenos());
+        }
+    }
+
+
     private void registrarProducto() {
-        // TODO 8: crear Articulo, Bebida o Snack según comboTipo (ver leerProducto y leerAlergenos en ConsolaClub)
-        // y llamar a club.getVentas().registrarProducto(sesion, ubicacion, producto, existencias).
-        // El ID 0 no se admite y el ID no puede repetirse. Conviene un método leerProducto() para usarlo también
-        // en sugerirProducto.
-        porImplementar("registrar producto");
+        String ubi = (String) comboUbicacionProducto.getSelectedItem();
+        int exist = (Integer) campoExistencias.getValue();
+        Producto prod = leerProducto();
+
+        boolean completado = ventana.getClub().getVentas().registrarProducto(ventana.getSesion(), ubi, prod, exist);
+        
+        ventana.aplicar(completado, "Producto registrado", "Producto invalido, repetido o sin alergenos declarados");
+
+        if (completado) {
+            campoIdProducto.setText("");
+            campoNombreProducto.setText("");
+            campoCategoria.setText("");
+            campoPrecio.setText("");
+            campoAlergenos.setText("");
+            casillaCaliente.setSelected(false);
+            campoExistencias.setValue(1);
+        }
+        
     }
 
     private void sugerirProducto() {
@@ -309,15 +426,60 @@ public class PanelVentas extends PanelModulo {
     }
 
     private void agregarAlCarrito() {
-        // TODO 11: crear new DetalleVenta(producto, cantidad), guardarlo en carrito y en modeloCarrito.
-        // Todos los productos deben ser del rubro y la ubicación elegidos: decidir qué pasa si cambian con el
-        // carrito lleno. Si el producto es un Snack, mostrar sus alérgenos.
-        porImplementar("agregar al carrito");
+        int posicion = comboProducto.getSelectedIndex();
+        if (posicion == -1) {
+            throw new IllegalArgumentException("Selecciona un producto");
+        }
+
+        Producto prod = productosVenta.get(posicion);
+        int cantidad = (Integer) campoCantidad.getValue();
+
+        DetalleVenta detalle = new DetalleVenta(prod, cantidad);
+        carrito.add(detalle);
+
+        modeloCarrito.addRow(new Object[]{
+            prod.getNombre(),
+            detalle.getCantidad(),
+            detalle.getPrecioUnitario(),
+            detalle.getSubtotal()
+        });
+
+        actualizarCarrito();
+
+        if (prod instanceof Snack) {
+            mostrarAlergenos((Snack) prod);
+        }
+
+    }
+
+    private void mostrarAlergenos(Snack snack) {
+        String txt;
+        if (!snack.tieneDeclaracionAlergenos()) {
+            txt = "informacion no suministrada";
+        } else if (snack.getAlergenos().isEmpty()) {
+            txt = "ninguno declarado";
+        } else {
+            txt = String.join(", ", snack.getAlergenos());
+        }
+        ventana.mostrarMensaje(snack.getNombre() + " | Alérgenos: " + txt);
+    }
+
+    private void actualizarCarrito() {
+        etiquetaResumen.setText("Subtotal: $" + Dinero.subtotal(carrito));
+        comboRubro.setEnabled(carrito.isEmpty());
+        comboUbicacionVenta.setEnabled(carrito.isEmpty());
     }
 
     private void quitarDelCarrito() {
-        // TODO 11: quitar la fila seleccionada de carrito y de modeloCarrito.
-        porImplementar("quitar del carrito");
+        int posicion = tablaCarrito.getSelectedRow();
+        if (posicion == -1) {
+            throw new IllegalArgumentException("Selecciona un producto");
+        }
+
+        carrito.remove(posicion);
+        modeloCarrito.removeRow(posicion);
+
+        actualizarCarrito();
     }
 
     private void consultarComprador() {
