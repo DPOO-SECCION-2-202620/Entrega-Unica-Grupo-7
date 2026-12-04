@@ -1,13 +1,18 @@
 package interfaz;
 
+import gestores.GestorAcceso;
+import gestores.GestorAcceso.Cuenta;
 import gestores.GestorAcceso.Perfil;
 import java.awt.*;
 import java.time.LocalDate;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import modelo.usuarios.Jugador;
+import modelo.usuarios.Usuario;
 
 /** Jugadores (1, 2), usuarios y empleados (16, 17, 47) y cuentas (48, 56, 57). Solo administrador. */
 public class PanelAdministracion extends PanelModulo {
@@ -82,8 +87,31 @@ public class PanelAdministracion extends PanelModulo {
         for (Jugador j : ventana.getClub().getJugadores()) {
             modeloJugadores.addRow(new Object[] { j.getId(), j.getUsuario().getNombre(), j.getFechaNacimiento() });
         }
-        // TODO: llenar modeloUsuarios con club.getUsuarios().
-        // TODO: llenar modeloCuentas con club.getAcceso().getCuentas(); nunca mostrar sal ni hash.
+        mostrarUsuarios();
+        mostrarCuentas();
+    }
+
+    private void mostrarUsuarios() {
+        modeloUsuarios.setRowCount(0);
+        for (Usuario usuario : ventana.getClub().getUsuarios()) {
+            String estado = "Inactivo";
+            if (usuario.estaActivo()) {
+                estado = "Activo";
+            }
+            modeloUsuarios.addRow(new Object[] { usuario.getId(), usuario.getNombre(), estado });
+        }
+    }
+
+    /** La sal y el hash de la clave nunca se muestran. */
+    private void mostrarCuentas() {
+        modeloCuentas.setRowCount(0);
+        for (Cuenta cuenta : ventana.getClub().getAcceso().getCuentas()) {
+            String activa = "No";
+            if (cuenta.activa()) {
+                activa = "Sí";
+            }
+            modeloCuentas.addRow(new Object[] { cuenta.usuarioId(), cuenta.login(), cuenta.perfiles(), activa });
+        }
     }
 
     /** Ejemplo del patrón de los demás botones: leer campos, llamar al servicio y mostrar la respuesta. */
@@ -101,34 +129,102 @@ public class PanelAdministracion extends PanelModulo {
     }
 
     private void registrarUsuario() {
-        // TODO 17: club.altaUsuario(sesion, id, nombre), devuelve boolean.
-        porImplementar("registrar usuario");
+        String id = leer(campoIdUsuario, "ID");
+        String nombre = leer(campoNombreUsuario, "Nombre");
+
+        boolean completado = ventana.getClub().altaUsuario(ventana.getSesion(), id, nombre);
+
+        ventana.aplicar(completado, "Usuario registrado", "ID repetido o datos inválidos");
+
+        if (completado) {
+            limpiarUsuario();
+        }
     }
 
     private void registrarEmpleado() {
-        // TODO 16: club.altaEmpleado(sesion, id, nombre), devuelve boolean. Su código es "EMP-" + id.
-        porImplementar("registrar empleado");
+        String id = leer(campoIdUsuario, "ID");
+        String nombre = leer(campoNombreUsuario, "Nombre");
+
+        boolean completado = ventana.getClub().altaEmpleado(ventana.getSesion(), id, nombre);
+
+        ventana.aplicar(completado, "Empleado registrado con el código EMP-" + id, "ID repetido o datos inválidos");
+
+        if (completado) {
+            limpiarUsuario();
+        }
+    }
+
+    private void limpiarUsuario() {
+        campoIdUsuario.setText("");
+        campoNombreUsuario.setText("");
     }
 
     private void cambiarEstadoUsuario(boolean activar) {
-        // TODO 47: tomar el ID de la fila seleccionada en tablaUsuarios (getSelectedRow() es -1 si no hay).
-        // club.getOperaciones().cambiarEstadoUsuario(sesion, id, activar)
-        porImplementar("cambiar estado de usuario");
+        int fila = tablaUsuarios.getSelectedRow();
+        if (fila == -1) {
+            throw new IllegalArgumentException("Selecciona un usuario de la tabla");
+        }
+        String id = (String) modeloUsuarios.getValueAt(fila, 0);
+
+        ventana.aplicar(
+                ventana.getClub().getOperaciones().cambiarEstadoUsuario(ventana.getSesion(), id, activar));
+    }
+
+    private Set<Perfil> leerPerfiles() {
+        Set<Perfil> perfiles = EnumSet.noneOf(Perfil.class);
+        for (Perfil perfil : casillasPerfil.keySet()) {
+            if (casillasPerfil.get(perfil).isSelected()) {
+                perfiles.add(perfil);
+            }
+        }
+        return perfiles;
     }
 
     private void habilitarCuenta() {
-        // TODO 57: si el usuario no tiene cuenta, club.habilitarCuenta(sesion, id, login, clave, perfiles);
-        // si ya la tiene, club.actualizarCuenta(sesion, id, login, perfiles). Ambos devuelven boolean.
-        porImplementar("habilitar cuenta");
+        String id = leer(campoIdCuenta, "Id cuenta");
+        Set<Perfil> perfiles = leerPerfiles();
+
+        Cuenta existe = null;
+        for (Cuenta c : ventana.getClub().getAcceso().getCuentas()) {
+            if (c.usuarioId().equals(id)) {
+                existe = c;
+            }
+        }
+
+        boolean completado = false;
+        if (existe != null) {
+            completado = ventana.getClub().actualizarCuenta(ventana.getSesion(), id, existe.login(), perfiles);
+        } else {
+            String login = leer(campoLoginCuenta, "Login");
+            String clave = new String(campoClaveCuenta.getPassword());
+
+            completado = ventana.getClub().habilitarCuenta(ventana.getSesion(), id, login, clave, perfiles);
+        }
+
+        campoClaveCuenta.setText("");
+        ventana.aplicar(completado, "Cuenta habilitada", "Usuario no valido, perfiles no compatibles, empleado sin registrar o clave corta");
+
+
+
     }
 
     private void actualizarCuenta() {
-        // TODO 56: club.actualizarCuenta(sesion, id, login, perfiles), devuelve boolean.
-        porImplementar("actualizar cuenta");
+        String id = leer(campoIdCuenta, "Id cuenta");
+        String login = leer(campoLoginCuenta, "Login");
+
+        Set<Perfil> perfiles = leerPerfiles();
+        boolean completado = ventana.getClub().actualizarCuenta(ventana.getSesion(), id, login, perfiles);
+
+        ventana.aplicar(completado, "Cuenta actualizada", "Login no disponible, perfiles no compatibles, empleado sin registrar o ultimo administrador");
     }
 
     private void restablecerClave() {
-        // TODO 48: club.getAcceso().restablecerClave(sesion, id, clave), devuelve boolean.
-        porImplementar("restablecer clave");
+        String id = leer(campoIdCuenta, "Id cuenta");
+        String clave = new String(campoClaveCuenta.getPassword());
+
+        boolean completado = ventana.getClub().getAcceso().restablecerClave(ventana.getSesion(), id, clave);
+        campoClaveCuenta.setText("");
+
+        ventana.aplicar(completado, "Clave restablecida", "La cuenta no existe o la clave es invalida (menos de 8 caracteres)");
     }
 }
