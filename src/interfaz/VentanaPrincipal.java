@@ -103,7 +103,23 @@ public class VentanaPrincipal extends JFrame {
         if (permite("40", "41", "42", "43", "44", "45", "46")) {
             agregarModulo("Personal", new PanelPersonal(this));
         }
-        // TODO partes 2 y 3: deportes, reservas, academia, torneos y gráficas.
+        if (permite("31", "32", "33", "34", "35", "36", "37", "38", "39", "62", "63", "68")) {
+            agregarModulo("Deportes", new PanelDeportes(this));
+        }
+
+        if (permite("3", "4", "5", "6", "25", "26", "67")) {
+            agregarModulo("Reservas", new PanelReservas(this));
+        }
+
+        if (permite("65")) {
+            agregarModulo("Academia", new PanelAcademia(this));
+        }
+
+        if (permite("49", "50", "51", "52", "53", "54", "55", "58", "59", "60", "61", "64", "66", "69", "70")) {
+            agregarModulo("Torneos", new PanelTorneos(this));
+        }
+
+        // TODO parte 3: gráficas.
     }
 
     private void agregarModulo(String nombre, PanelModulo panel) {
