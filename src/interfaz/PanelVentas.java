@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 import modelo.ventas.Articulo;
 import modelo.ventas.Bebida;
@@ -14,6 +16,13 @@ import modelo.ventas.DetalleVenta;
 import modelo.ventas.Producto;
 import modelo.ventas.Snack;
 import modelo.ventas.Dinero;
+import modelo.socios.PagoMensualidad;
+import modelo.usuarios.Empleado;
+import modelo.usuarios.Jugador;
+import modelo.usuarios.Usuario;
+import modelo.ventas.BonoDescuento;
+import modelo.ventas.SugerenciaProducto;
+import modelo.ventas.Venta;
 
 /**
  * Inventario (8, 9, 10, 19, 20), venta (11), historial (12), sugerencias (21 a 24), bebidas (27), códigos (28) y
@@ -293,9 +302,16 @@ public class PanelVentas extends PanelModulo {
         llenarUbicaciones(comboUbicacionVenta);
         llenarProductosVenta();
         
-        // TODO 12: club.getVentas().getVentasRegistradas(), solo si ventana.permite("12"), y el total.
-        // TODO 28: club.getVentas().getEmpleados(), solo si ventana.permite("28").
-        // TODO 30: club.getOperaciones().consultarPagos(sesion), solo si ventana.permite("30").
+        if (ventana.permite("12")) {
+            mostrarVentas();
+        }
+        if (ventana.permite("28")) {
+            mostrarCodigos();
+        }
+        if (ventana.permite("30")) {
+            mostrarPagos();
+        }
+
         mostrarInventario();
         mostrarSugerencias();
     }
@@ -359,8 +375,8 @@ public class PanelVentas extends PanelModulo {
 
 
 
-    private List<String> leerAlergenos() {
-        String texto = leer(campoAlergenos, "Alergenos");
+    private List<String> leerAlergenos(JTextField campo) {
+        String texto = leer(campo, "Alergenos");
         if (texto.equalsIgnoreCase("pendiente")) {
             return null;
         }
@@ -383,6 +399,10 @@ public class PanelVentas extends PanelModulo {
 
     private Producto leerProducto() {
         String id = leer(campoIdProducto, "ID producto");
+        if (id.equals("0") || ventana.getClub().getInventario().buscarProductoCatalogo(id) != null) {
+            throw new IllegalArgumentException("Ese ID está reservado o ya existe");
+        }
+
         String nombre = leer(campoNombreProducto, "Nombre producto");
         String categoria = leer(campoCategoria, "Categoria producto");
         Double precio = Double.parseDouble(leer(campoPrecio, "Precio"));
@@ -393,7 +413,7 @@ public class PanelVentas extends PanelModulo {
         } else if (tipo.equals("Bebida")) {
             return new Bebida(id, nombre, categoria, precio, casillaCaliente.isSelected());
         } else {
-            return new Snack(id, nombre, categoria, precio, leerAlergenos());
+            return new Snack(id, nombre, categoria, precio, leerAlergenos(campoAlergenos));
         }
     }
 
@@ -420,9 +440,24 @@ public class PanelVentas extends PanelModulo {
     }
 
     private void sugerirProducto() {
-        // TODO 21: club.getVentas().sugerirProducto(sesion, id, autor, producto, ubicacion, cantidad).
-        // El autor es club.getVentas().buscarEmpleadoPorCodigo("EMP-" + sesion.getUsuarioId()).
-        porImplementar("sugerir producto");
+        String id = leer(campoIdSugerencia, "ID de la sugerencia");
+        String ubi = (String) comboUbicacionProducto.getSelectedItem();
+        int cantidad = (Integer) campoExistencias.getValue();
+        Producto prod = leerProducto();
+        Empleado autor = leerAutor();
+
+        boolean completado = ventana.getClub().getVentas().sugerirProducto(ventana.getSesion(), id, autor, prod, ubi,
+                cantidad);
+
+        ventana.aplicar(completado, "Sugerencia enviada", "Sugerencia inválida o repetida");
+
+        if (completado) {
+            campoIdSugerencia.setText("");
+        }
+    }
+
+    private Empleado leerAutor() {
+        return ventana.getClub().getVentas().buscarEmpleadoPorCodigo("EMP-" + ventana.getSesion().getUsuarioId());
     }
 
     private void agregarAlCarrito() {
@@ -453,15 +488,21 @@ public class PanelVentas extends PanelModulo {
     }
 
     private void mostrarAlergenos(Snack snack) {
-        String txt;
-        if (!snack.tieneDeclaracionAlergenos()) {
-            txt = "informacion no suministrada";
-        } else if (snack.getAlergenos().isEmpty()) {
-            txt = "ninguno declarado";
-        } else {
-            txt = String.join(", ", snack.getAlergenos());
+        ventana.mostrarMensaje(snack.getNombre() + " | Alérgenos: " + textoAlergenos(snack));
+    }
+
+    private String textoAlergenos(Producto prod) {
+        if (!(prod instanceof Snack)) {
+            return "No aplica";
         }
-        ventana.mostrarMensaje(snack.getNombre() + " | Alérgenos: " + txt);
+        Snack snack = (Snack) prod;
+        if (!snack.tieneDeclaracionAlergenos()) {
+            return "pendiente";
+        } else if (snack.getAlergenos().isEmpty()) {
+            return "ninguno declarado";
+        } else {
+            return String.join(", ", snack.getAlergenos());
+        }
     }
 
     private void actualizarCarrito() {
@@ -483,42 +524,208 @@ public class PanelVentas extends PanelModulo {
     }
 
     private void consultarComprador() {
-        // TODO 11: con club.buscarUsuario(id), mostrar los puntos (club.getVentas().consultarPuntos(id)) y llenar
-        // comboBono con club.getBonos().consultarSinUsar(sesion, id), dejando una opción sin bono.
-        porImplementar("consultar comprador");
+        String id = leer(campoComprador, "ID comprador");
+        Usuario comprador = ventana.getClub().buscarUsuario(id);
+        if (comprador == null) {
+            throw new IllegalArgumentException("El comprador no esta registrado");
+        }
+
+        comboBono.removeAllItems();
+
+        comboBono.addItem("Sin bono");
+        for (BonoDescuento b : ventana.getClub().getBonos().consultarSinUsar(ventana.getSesion(), id)) {
+            comboBono.addItem(b.getId());
+        }
+
+        long puntos = ventana.getClub().getVentas().consultarPuntos(id);
+        ventana.mostrarMensaje(comprador.getNombre() + " | Puntos: " + puntos);
     }
 
     private void registrarVenta() {
-        // TODO 11: confirmar y llamar a club.getVentas().procesarVenta(sesion, id, comprador, rubro, fecha, carrito,
-        // codigo, propina, puntos, ubicacion, bonoId), que devuelve boolean. Código y bono van en null si no se usan.
-        // Antes, validarBono(comprador, bonoId, codigo) devuelve el motivo del rechazo o null.
-        // Al terminar, vaciar el carrito y mostrar el recibo con club.getVentas().buscarVenta(id).
-        porImplementar("registrar venta");
+        String id = leer(campoIdVenta, "ID venta");
+        
+        String id_c = leer(campoComprador, "ID comprador");
+        Usuario comprador = ventana.getClub().buscarUsuario(id_c);
+        if (comprador == null) {
+            throw new IllegalArgumentException("El comprador no esta registrado");
+        }
+
+        String rubro = (String) comboRubro.getSelectedItem();
+        String ubi = (String) comboUbicacionVenta.getSelectedItem();
+
+        Double propina = Double.parseDouble(leer(campoPropina, "Propina"));
+        Long puntos = Long.parseLong(leer(campoPuntos, "Puntos"));
+
+        String codigo = campoCodigo.getText().trim();
+        if (codigo.isEmpty()) {
+            codigo = null;
+        }
+
+        String bono = null;
+        if (comboBono.getSelectedIndex() > 0) {
+            bono = (String) comboBono.getSelectedItem();
+        }
+
+        String motivo = ventana.getClub().getVentas().validarBono(comprador, bono, codigo);
+        if (motivo != null) {
+            throw new IllegalArgumentException(motivo);
+        }
+
+        int conf = JOptionPane.showConfirmDialog(this, "Registrar esta venta?", "Confirmar", JOptionPane.YES_NO_OPTION);
+        if (conf != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        LocalDate fecha = LocalDate.now(ZoneId.of("America/Bogota"));
+        boolean completado = ventana.getClub().getVentas().procesarVenta(ventana.getSesion(), id, comprador, rubro, fecha, carrito, codigo, propina, puntos, ubi, bono);
+
+        ventana.aplicar(completado, "Venta registrada", "Venta rechazada");
+
+        if (completado) {
+            carrito.clear();
+            modeloCarrito.setRowCount(0);
+            actualizarCarrito();
+
+            comboBono.removeAllItems();
+            campoIdVenta.setText("");
+            campoComprador.setText("");
+            campoCodigo.setText("");
+            campoPropina.setText("0");
+            campoPuntos.setText("0");
+
+             Double t_pagado = ventana.getClub().getVentas().buscarVenta(id).getValorFinalPagado();
+            ventana.mostrarMensaje("Total pagado: $" + t_pagado);
+        }
     }
 
     private void mostrarDetalles() {
-        // TODO 12: llenar modeloDetalles con los detalles de la venta seleccionada (o vaciarlo si no hay).
+        modeloDetalles.setRowCount(0);
+        int fila = tablaVentas.getSelectedRow();
+        if (fila == -1) {
+            return;
+        }
+        String id = (String) modeloVentas.getValueAt(fila, 0);
+        for (DetalleVenta detalle : ventana.getClub().getVentas().buscarVenta(id).getDetalles()) {
+            modeloDetalles.addRow(new Object[]{
+                detalle.getProducto().getNombre(),
+                detalle.getCantidad(),
+                detalle.getPrecioUnitario(),
+                detalle.getSubtotal()
+            });
+        }
     }
 
+    private void mostrarVentas() {
+        modeloVentas.setRowCount(0);
+        double total = 0;
+        for (Venta venta : ventana.getClub().getVentas().getVentasRegistradas()) {
+            modeloVentas.addRow(new Object[]{
+                venta.getIdVenta(),
+                venta.getFecha(),
+                venta.getRubro(),
+                venta.getValorFinalPagado(),
+                venta.getPropina()
+            });
+            total += venta.getValorFinalPagado();
+        }
+        etiquetaTotal.setText("Total (incluye impuestos y propinas): $" + Dinero.redondear(total));
+    }
+
+    private void mostrarCodigos() {
+        modeloCodigos.setRowCount(0);
+        for (Empleado empleado : ventana.getClub().getVentas().getEmpleados()) {
+            modeloCodigos.addRow(new Object[]{
+                empleado.getId(),
+                empleado.getUsuario().getNombre(),
+                empleado.getCodigoDescuento()
+            });
+        }
+    }
+
+    private void mostrarPagos() {
+        modeloPagos.setRowCount(0);
+        for (PagoMensualidad pago : ventana.getClub().getOperaciones().consultarPagos(ventana.getSesion())) {
+            modeloPagos.addRow(new Object[]{
+                pago.getIdPago(),
+                pago.getJugador().getId(),
+                pago.getPeriodo(),
+                pago.getFechaPago(),
+                pago.getImporteRecibido()
+            });
+        }
+    }
+ 
     private void mostrarSugerencias() {
-        // TODO 23: club.getVentas().consultarSugerencias(sesion, autor). El administrador escribe el autor;
-        // los demás consultan las suyas con sesion.getUsuarioId().
+        String autor = ventana.getSesion().getUsuarioId();
+        if (ventana.getClub().getOperaciones().esAdministrador(ventana.getSesion())) {
+            autor = campoAutor.getText().trim();
+        }
+
+        modeloSugerencias.setRowCount(0);
+        for (SugerenciaProducto sug : ventana.getClub().getVentas().consultarSugerencias(ventana.getSesion(), autor)) {
+            modeloSugerencias.addRow(new Object[]{
+                sug.getId(),
+                sug.getProducto().getNombre(),
+                sug.getUbicacion(),
+                sug.getProducto().getPrecio(),
+                sug.getCantidadInicial(),
+                textoAlergenos(sug.getProducto()),
+                sug.getEstado()
+            });
+        }
+    }
+
+    private String leerSugerenciaSeleccionada() {
+        int fila = tablaSugerencias.getSelectedRow();
+        if (fila == -1) {
+            throw new IllegalArgumentException("Selecciona una sugerencia de la tabla");
+        }
+        return (String) modeloSugerencias.getValueAt(fila, 0);
     }
 
     private void resolverSugerencia(boolean aprobar) {
-        // TODO 22: club.getVentas().resolverSugerencia(sesion, id, aprobar), devuelve boolean.
-        porImplementar("resolver sugerencia");
+        String id = leerSugerenciaSeleccionada();
+
+        boolean completado = ventana.getClub().getVentas().resolverSugerencia(ventana.getSesion(), id, aprobar);
+
+        ventana.aplicar(completado, "Decisión registrada",
+                "Ya fue resuelta, faltan los alérgenos o el producto ya existe");
     }
 
     private void completarAlergenos() {
-        // TODO 24: club.getVentas().completarAlergenosSugerencia(sesion, id, autor, alergenos), devuelve boolean.
-        porImplementar("completar alérgenos");
+        String id = leerSugerenciaSeleccionada();
+        List<String> alergenos = leerAlergenos(campoAlergenosPendientes);
+
+        boolean completado = ventana.getClub().getVentas().completarAlergenosSugerencia(ventana.getSesion(), id,
+                leerAutor(), alergenos);
+
+        ventana.aplicar(completado, "Alérgenos completados", "No es un snack pendiente tuyo o falta la declaración");
+
+        if (completado) {
+            campoAlergenosPendientes.setText("");
+        }
+
+
     }
 
     private void registrarMensualidad() {
-        // TODO 29: club.getOperaciones().registrarPago(sesion, new PagoMensualidad(id, jugador, importe, fecha,
-        // periodo)). El jugador sale de club.buscarJugador(id).
-        porImplementar("registrar mensualidad");
+        String id = leer(campoIdPago, "ID del pago");
+        Jugador jugador = ventana.getClub().buscarJugador(leer(campoSocio, "ID del socio"));
+        double importe = Double.parseDouble(leer(campoImporte, "Importe"));
+        LocalDate fecha = LocalDate.parse(leer(campoFechaPago, "Fecha de pago"));
+        String periodo = leer(campoPeriodo, "Mensualidad");
+
+        PagoMensualidad pago = new PagoMensualidad(id, jugador, importe, fecha, periodo);
+        boolean completado = ventana.aplicar(
+                ventana.getClub().getOperaciones().registrarPago(ventana.getSesion(), pago));
+
+        if (completado) {
+            campoIdPago.setText("");
+            campoSocio.setText("");
+            campoImporte.setText("");
+            campoFechaPago.setText("");
+            campoPeriodo.setText("");
+        }
     }
 
     /** El personal confirma la bebida de cualquier usuario; un socio, solo la suya. */
@@ -529,7 +736,13 @@ public class PanelVentas extends PanelModulo {
     }
 
     private void terminarBebida() {
-        // TODO 27: club.getSeguridad().finalizarBebida(sesion, usuarioId), devuelve boolean.
-        porImplementar("confirmar bebida");
+        String usuarioId = ventana.getSesion().getUsuarioId();
+        if (puedeElegirUsuario()) {
+            usuarioId = leer(campoUsuarioBebida, "ID del usuario");
+        }
+
+        boolean completado = ventana.getClub().getSeguridad().finalizarBebida(ventana.getSesion(), usuarioId);
+
+        ventana.aplicar(completado, "Bebida finalizada", "Sin permiso o sin bebida caliente registrada");
     }
 }
