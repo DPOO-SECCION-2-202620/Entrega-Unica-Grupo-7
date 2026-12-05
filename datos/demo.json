@@ -1480,6 +1480,12 @@
       "id": "E1",
       "nombre": "Carlos Ortiz",
       "activo": true
+    },
+    {
+      "identificado": true,
+      "id": "1130",
+      "nombre": "Julian",
+      "activo": true
     }
   ],
   "cuentas": [
@@ -1714,6 +1720,14 @@
       "activa": true,
       "hash": "r9HYAL0JASY61qPkc6xKSQ2WXUiArpCc4LnL7pknY0M=",
       "sal": "yOr+zH56efCogWDO7ovHeQ=="
+    },
+    {
+      "perfiles": ["SOCIO"],
+      "login": "jadv",
+      "usuarioId": "1130",
+      "activa": true,
+      "hash": "bNsVAutG0lW9CQgFidcO3TWbWAl6j5lmUOMGrzmGRAQ=",
+      "sal": "Fkh1v6z3mpuUSEHcOhQt9Q=="
     }
   ],
   "usosInstalaciones": [],
@@ -3328,12 +3342,12 @@
     "categoria": "Mayores",
     "formato": "LIGA",
     "procesados": [
-      "ASCUN-1",
       "ASCUN-2",
-      "ASCUN-3",
-      "ASCUN-4",
+      "ASCUN-1",
+      "ASCUN-6",
       "ASCUN-5",
-      "ASCUN-6"
+      "ASCUN-4",
+      "ASCUN-3"
     ],
     "id": "ASCUN",
     "deporteId": "FUTBOL",
