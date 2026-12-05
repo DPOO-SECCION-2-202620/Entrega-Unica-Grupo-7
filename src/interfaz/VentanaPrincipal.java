@@ -119,7 +119,9 @@ public class VentanaPrincipal extends JFrame {
             agregarModulo("Torneos", new PanelTorneos(this));
         }
 
-        // TODO parte 3: gráficas.
+        if (club.getAcceso().estaAutenticada(sesion)) {
+            agregarModulo("Gráficas", new PanelGraficas(this));
+        }
     }
 
     private void agregarModulo(String nombre, PanelModulo panel) {
